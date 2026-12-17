@@ -4,6 +4,7 @@ import express from "express";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Persistence } from "./persistence.js";
 import { RedisAdapter } from "./redis-adapter.js";
+import { DEFAULT_PEER_SYNC_TIMEOUT_MS } from "./room.js";
 import { RoomManager } from "./room-manager.js";
 import { acceptConnection } from "./ws-handler.js";
 
@@ -14,12 +15,24 @@ const MONGO_URL = process.env.MONGO_URL; // e.g. mongodb://localhost:27017
 // Docker image so one container serves both the UI and the WebSocket
 // endpoint on the same origin; unset in dev, where Vite serves the UI.
 const STATIC_DIR = process.env.STATIC_DIR;
+// Upper bound (ms) on how long a newly opened room waits for the other
+// instances holding it to send their state (see Room.syncWithPeers).
+const PEER_SYNC_TIMEOUT_MS = parseTimeoutMs(process.env.PEER_SYNC_TIMEOUT_MS, DEFAULT_PEER_SYNC_TIMEOUT_MS);
+
+function parseTimeoutMs(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`PEER_SYNC_TIMEOUT_MS must be a non-negative number of milliseconds, got "${raw}"`);
+  }
+  return value;
+}
 
 async function main() {
   const redis = new RedisAdapter(REDIS_URL);
   const persistence = new Persistence(MONGO_URL);
   await persistence.connect();
-  const roomManager = new RoomManager(redis, persistence);
+  const roomManager = new RoomManager(redis, persistence, { peerSyncTimeoutMs: PEER_SYNC_TIMEOUT_MS });
 
   const app = express();
   app.get("/healthz", (_req, res) => {
@@ -64,7 +77,9 @@ async function main() {
 
   httpServer.listen(PORT, () => {
     console.log(`[whiteboard-server] listening on :${PORT}`);
-    console.log(`[whiteboard-server] redis pub/sub: ${redis.isEnabled ? "enabled" : "disabled (single-instance mode)"}`);
+    console.log(
+      `[whiteboard-server] redis pub/sub: ${redis.isEnabled ? `enabled (peer state exchange timeout ${PEER_SYNC_TIMEOUT_MS} ms)` : "disabled (single-instance mode)"}`,
+    );
     console.log(`[whiteboard-server] mongo persistence: ${persistence.isEnabled ? "enabled" : "disabled (in-memory only)"}`);
     if (STATIC_DIR) console.log(`[whiteboard-server] serving static client from ${path.resolve(STATIC_DIR)}`);
   });

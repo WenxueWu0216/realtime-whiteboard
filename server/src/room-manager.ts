@@ -1,6 +1,6 @@
 import { Persistence } from "./persistence.js";
 import { RedisAdapter } from "./redis-adapter.js";
-import { Room } from "./room.js";
+import { Room, type RoomOptions } from "./room.js";
 
 const EMPTY_ROOM_TTL_MS = 30_000;
 
@@ -18,11 +18,12 @@ export class RoomManager {
   constructor(
     private readonly redis: RedisAdapter,
     private readonly persistence: Persistence,
+    private readonly roomOptions: RoomOptions = {},
   ) {}
 
   /**
    * Returns the room once it is fully initialised (snapshot applied, Redis
-   * subscribed). Concurrent callers for a room that is still initialising
+   * subscribed, state exchanged with the other instances holding it). Concurrent callers for a room that is still initialising
    * share the same in-flight promise instead of receiving a half-loaded
    * room, and a room whose init fails is not left behind in the map.
    */
@@ -33,7 +34,7 @@ export class RoomManager {
     const pending = this.initializing.get(name);
     if (pending) return pending;
 
-    const room = new Room(name, this.redis, this.persistence);
+    const room = new Room(name, this.redis, this.persistence, this.roomOptions);
     const ready = room.init().then(
       () => {
         this.initializing.delete(name);
