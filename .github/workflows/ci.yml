@@ -24,6 +24,18 @@ jobs:
     defaults:
       run:
         working-directory: ${{ matrix.package }}
+    # Real Redis for the server's cross-instance state-exchange tests
+    # (server/test/cross-instance-sync.test.ts).
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -43,9 +55,12 @@ jobs:
         run: npm run typecheck
 
       # The server's vitest suite starts the real server and talks to it with
-      # real y-websocket clients. The client has no unit tests yet.
+      # real y-websocket clients, and runs several server instances against
+      # the Redis service above. The client has no unit tests yet.
       - name: Unit tests
         if: matrix.package == 'server'
+        env:
+          TEST_REDIS_URL: redis://localhost:6379
         run: npm test
 
       - name: Build
