@@ -47,6 +47,10 @@ export class RedisAdapter {
     this.handlers.add(handler);
   }
 
+  offMessage(handler: RedisMessageHandler): void {
+    this.handlers.delete(handler);
+  }
+
   async subscribeRoom(roomName: string): Promise<void> {
     if (!this.enabled || !this.sub) return;
     await this.sub.subscribe(CHANNEL_PREFIX + roomName);
@@ -58,8 +62,21 @@ export class RedisAdapter {
   }
 
   publish(roomName: string, payload: Buffer): void {
-    if (!this.enabled || !this.pub) return;
-    void this.pub.publish(CHANNEL_PREFIX + roomName, payload);
+    void this.publishCounted(roomName, payload).catch((err: unknown) => {
+      console.error(`[redis] publish to room "${roomName}" failed:`, err);
+    });
+  }
+
+  /**
+   * Publishes and resolves with the number of subscriber connections that
+   * received the message (Redis PUBLISH's reply). Every server instance
+   * holding the room has exactly one subscription to its channel, and that
+   * count includes this instance's own subscription. Resolves 0 when Redis
+   * is disabled.
+   */
+  async publishCounted(roomName: string, payload: Buffer): Promise<number> {
+    if (!this.enabled || !this.pub) return 0;
+    return this.pub.publish(CHANNEL_PREFIX + roomName, payload);
   }
 
   async close(): Promise<void> {
